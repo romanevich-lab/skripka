@@ -1408,15 +1408,19 @@ const ROW_L=4, ROW_R=4, BAR_IN=8, BAR_OUT=6;
 const rowWidth=(headSum, nat, n, scale)=> ROW_L + headSum + nat*scale + n*(BAR_IN+BAR_OUT) - BAR_OUT + ROW_R;
 function measureHeadWidth(m, first){ return (first? 34 : 0) + ((first||m.newKey)? keySigWidth(m.fifths) : 0) + ((m.newTime||(first&&m.i===0))? 24 : 0); }
 
-// какие знаки печатать: по тональности и знакам внутри такта (лига из прошлого такта — без знака)
+// какие знаки печатать. Новичку знак ставится у КАЖДОЙ ноты, которую играют выше (♯) или ниже (♭) обычной, —
+// и тогда, когда по правилам записи его хватает при ключе или раньше в такте (просьба Константина 08.12).
+// Бекар — только где запись его требует. Продолжение лиги — тот же звук: знак уже стоит у её начала.
 function markAccidentals(piece){
   piece.measures.forEach(m=>{
     const state={}; const ka=keyAlters(m.fifths);
     m.events.forEach(ev=>{
       if(ev.rest){ ev.showAcc=null; return; }
       const k=ev.letter+ev.oct, cur= state[k]!=null? state[k] : (ka[ev.letter]||0);
-      const tiedIn= ev.tieStop && ev.pos===0;               // нота, залигованная из прошлого такта: без знака и не «помнится»
-      if(ev.alter!==cur && !tiedIn){ ev.showAcc=ev.alter; } else ev.showAcc=null;
+      const tiedIn= ev.tieStop && ev.pos===0;               // нота, залигованная из прошлого такта: не «помнится»
+      if(ev.tieStop) ev.showAcc=null;
+      else if(ev.alter) ev.showAcc=ev.alter;
+      else ev.showAcc= ev.alter!==cur? 0 : null;
       if(!tiedIn) state[k]=ev.alter;
     });
   });
@@ -1545,7 +1549,10 @@ function drawMeasureEvents(add, svg, m, placed, ctx){
     const arrows=[[1,'up'],[-1,'down']].map(([s,c])=>{ const ay= s>0? Math.max(y,TOP+6) : y;
       return [c,`M${ax} ${ay+8*s}V${ay-21*s}M${ax-6} ${ay-14*s}L${ax} ${ay-21*s}L${ax+6} ${ay-14*s}`]; });
     arrows.forEach(([c,d])=>put('path',{d,class:'arr halo '+c}));
-    if(ev.showAcc!=null) put('text',{x:x-lw-10-(Math.abs(ev.showAcc)===2?4:0),y:y+6,class:'acc'},ACC_GLYPH[ev.showAcc]);
+    // знак — вплотную к своей головке (левее добавочной линейки, если она есть): иначе у первой ноты строки
+    // он стоит посередине между знаком при ключе и нотой и читается как «♭♭»
+    if(ev.showAcc!=null){ const ledger= ev.step>=40 || ev.step<=28;
+      put('text',{x: x-(ledger? lw+1.5 : 9.5), y:y+6, 'text-anchor':'end', class:'acc'},ACC_GLYPH[ev.showAcc]); }
     const hollow= ev.type==='w'||ev.type==='h';
     if(ev.type==='w') put('ellipse',{cx:x,cy:y,rx:7.5,ry:5,class:'nh hollow',transform:`rotate(-8 ${x} ${y})`});
     else put('ellipse',{cx:x,cy:y,rx:7,ry:5.2,class:'nh'+(hollow?' hollow':''),transform:`rotate(-18 ${x} ${y})`});
@@ -1854,7 +1861,7 @@ function debugFrame(p){
   dbgPeak=Math.max(dbgPeak,r/g); dbgMax=Math.max(dbgMax,r/g);
   const now=performance.now(); if(now-dbgT<300) return; dbgT=now;
   const tr=micStream && micStream.getAudioTracks()[0], s=(tr && tr.getSettings)? tr.getSettings() : {};
-  dbgEl.textContent=`v16 · ${IOS?'iPad':'не iPad'} · кадров ${dbgN} · звук ${ctx.state} ${ctx.sampleRate} · пересобран ${micFixes} · микрофон ${s.sampleRate||'?'} `+
+  dbgEl.textContent=`v17 · ${IOS?'iPad':'не iPad'} · кадров ${dbgN} · звук ${ctx.state} ${ctx.sampleRate} · пересобран ${micFixes} · микрофон ${s.sampleRate||'?'} `+
     `${tr? tr.readyState+(tr.muted?' muted':'')+(tr.enabled?'':' off') : 'нет'} · громкость ${dbgPeak.toFixed(4)} (макс ${dbgMax.toFixed(4)}) ×${g} · `+
     (p? `слышу ${p.freq.toFixed(1)} Гц (${p.clarity.toFixed(2)})` : r>=GATE? 'шум, не нота' : 'тихо');
   dbgPeak=0;
@@ -2534,7 +2541,7 @@ async function tuneStart(){            // настройка слушает са
   tuneMic='opening';
   const err=await openMic(msg=>{ if(!tuneWait) tuneTip(msg,'move'); }); if(err==='cancel') return;
   if(screenNow!=='tune'){ stop(); return; }
-  if(err && DEBUG) dbgEl.textContent=`v16 · микрофон не включился (${err}) · звук ${ctx? ctx.state : 'нет'} · пересобран ${micFixes}`;
+  if(err && DEBUG) dbgEl.textContent=`v17 · микрофон не включился (${err}) · звук ${ctx? ctx.state : 'нет'} · пересобран ${micFixes}`;
   if(err==='tap'){ stop(); tuneMic='tap'; tapWake=true; tuneTip('Коснись экрана — и я начну слушать.'); return; }
   if(err){ stop(); tuneMic='err'; tuneTip(err,'move'); return; }
   tuneMic='on'; mode='tune'; running=true; tuneHold=0;
@@ -2604,6 +2611,15 @@ const LESSONS=[
   {id:'doremi', title:'До, ре, ми', sub:'до — 3-й палец на Соль', text:'Темп: 60\nдо1 ре1 ми1- | ми1 ре1 до1- | до1 ре1 ми1 ре1 | до1---'},
   {id:'gscale', title:'Гамма соль мажор', sub:'струны Соль и Ре', text:'Тональность: соль мажор\nТемп: 66\nсольм лям сим до1 | ре1 ми1 фа#1 соль1 | соль1 фа#1 ми1 ре1 | до1 сим лям сольм-'},
   {id:'ascale', title:'Гамма ля мажор', sub:'струны Ля и Ми', text:'Тональность: ля мажор\nТемп: 66\nля1 си1 до#2 ре2 | ми2 фа#2 соль#2 ля2 | ля2 соль#2 фа#2 ми2 | ре2 до#2 си1 ля1-'},
+ ]},
+ {title:'6. Ноты пониже: знак ♭', desc:'Знак ♭ перед нотой — играем её чуть ниже обычной: палец чуть дальше от себя. Куда ставить — покажет синий кружок на грифе.', pieces:[
+  // с листа «Strangers in the Night» (Singleton – Kaempfert), партия скрипки: 34 такта с повтором и двумя концовками;
+  // два пустых такта в самом конце листа не перенесены. Темп на листе не указан — 72 выбрано мной.
+  {id:'strangers', title:'Strangers in the Night', sub:'Кемпферт · струны Ре и Ля, с повтором', text:'X:1\nT:Strangers in the Night\nM:4/4\nL:1/8\nQ:1/4=72\nK:F\n'+
+   '|: FGGF G4- | GFGA G2 F2 | EFFE F4- | FEFG F2 E2 |\nDEED E4- | EDEF E2 D2 | B8- | B6 z2 |\n'+
+   'GAAG A4- | AGAB A2 G2 | FGGF G4- | GFGA G2 F2 |\nEFFE F4- | FEFG F2 E2 | c8- | c8 |\n'+
+   'cBBA A4- | ABBc cBBA | cBBA A4- | ABBc cBBA | BAAG G4 |\nBAAG G4 | BAAG GFEF | AGGF FEDE | FGGF G4- | GFGA G2 F2 |\n'+
+   'EFFE F4- | FEFG F2 E2 | DEED E4- | EEFG F2 E2 |1 F8 | z8 :|2 F8- | F6 z2 |]'},
  ]},
 ];
 
