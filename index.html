@@ -189,6 +189,7 @@
   .tie{fill:none;stroke:var(--ink);stroke-width:1.5}
   .tup{fill:var(--muted);font-size:10px;font-style:italic;text-anchor:middle}
   .fing{fill:var(--muted);font-size:15px;text-anchor:middle;font-weight:600}
+  .fing.shift{fill:var(--warnInk)} .fdir{fill:none;stroke:var(--warnInk);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
   .lyr{fill:var(--ink);font-size:12px;text-anchor:middle}
   .ledger{stroke:var(--ink);stroke-width:1;opacity:.55}
   .hl{fill:var(--accent);opacity:0}
@@ -206,6 +207,7 @@
   .n-cur .nh,.n-cur .nh.hollow{fill:var(--accent);stroke:var(--accent);stroke-width:3}
   .n-cur .stem{stroke:var(--accent);stroke-width:2.6} .n-cur .acc{fill:var(--accent)} .n-cur .beam,.n-cur .flag{fill:var(--accent)}
   .n-cur .fing{fill:var(--accent);font-size:21px;font-weight:700}
+  .n-cur .fdir{stroke:var(--accent);stroke-width:2;transform:translateX(2px)}   /* цифра текущей ноты крупнее — стрелка чуть правее */
   .n-ok .nh,.n-ok .nh.hollow{fill:var(--ok);stroke:var(--ok)} .n-ok .stem{stroke:var(--ok)} .n-ok .acc,.n-ok .flag{fill:var(--ok)}
   .n-mid .nh,.n-mid .nh.hollow{fill:var(--warn);stroke:var(--warn)} .n-mid .stem{stroke:var(--warn)} .n-mid .acc,.n-mid .flag{fill:var(--warn)}
   .n-bad .nh,.n-bad .nh.hollow{fill:var(--bad);stroke:var(--bad)} .n-bad .stem{stroke:var(--bad)} .n-bad .acc,.n-bad .flag{fill:var(--bad)}
@@ -603,6 +605,7 @@
     <p><b>Учить</b> — программа ждёт каждую ноту сколько нужно и идёт дальше, только когда нота взята чисто. Снизу — какой палец и какая струна, на грифе — куда ставить палец; стрелка на ноте показывает, выше или ниже ты играешь.</p>
     <p><b>Играть</b> — темпа нет: играешь как играется, программа идёт за тобой и красит каждую ноту: зелёная — чисто, красная — высоко, фиолетовая — низко, красная с точкой рядом — не та нота (точка показывает, что услышала), серая — пропущена. Не ждёт и не останавливает. В конце — «Готово!» и в каких тактах было не так.</p>
     <p><b>В темпе</b> — ноты идут сами в выбранном темпе (сначала счёт), каждая окрашивается так же. Звёзды за мелодию видны в списке.</p>
+    <p><b>Знаки на нотах:</b> ♯ или ♭ перед нотой — играть её чуть выше или ниже обычной. Стрелка у цифры пальца: ↓ — палец чуть дальше от себя, ↑ — чуть ближе к себе, чем обычно.</p>
     <p><b>Нажми на любую ноту</b> — услышишь, как она звучит, увидишь палец и струну; «Начать» пойдёт с неё.</p>
     <p><b>Отрывок:</b> кнопка «Отрывок», потом нажми на первый и последний такт — программа будет повторять только их. Убрать — крестик рядом с «Отрывок».</p>
     <p><b>Уровень</b> — насколько точно нужно попадать. Число — на сколько можно ошибиться; 100 — это расстояние от фа до фа-диез. Новичок ±30, Любитель ±20, Профи ±10.</p>
@@ -623,6 +626,8 @@ const STRINGS=[{n:'Соль',m:55},{n:'Ре',m:62},{n:'Ля',m:69},{n:'Ми',m:7
 // «низкий» палец стоит ближе к завитку, то есть дальше от себя; «высокий» — ближе к подставке, к себе (слова выбрал Константин 22.11)
 const FING=['0','1, чуть дальше от себя','1','2, чуть дальше от себя','2','3','3, чуть ближе к себе','4'];
 const FING_SHORT=['0','1','1','2','2','3','3','4'];
+// палец сдвинут от обычного места: −1 — чуть дальше от себя (нота ниже обычной), +1 — чуть ближе к себе (выше)
+const FING_DIR=[0,-1,0,-1,0,0,1,0];
 const VIOLIN_LOW=55, VIOLIN_HIGH=100;        // соль малой — ми четвёртой: что есть в библиотеке звуков
 
 function pitchOf(letter, alter, oct){
@@ -664,7 +669,8 @@ function fingering(midi, strIdx, fingGiven){
   const short= fingGiven!=null? String(fingGiven) : FING_SHORT[d];
   const text= d===0? 'струна '+STRINGS[p.i].n+' без пальцев'
             : (fingGiven!=null? fingGiven+'-й палец' : FING[d].replace(/^(\d)/,'$1-й палец'))+', струна '+STRINGS[p.i].n;
-  return {text, short, str:p.i, d};
+  const dir= fingGiven!=null && String(fingGiven)!==FING_SHORT[d]? 0 : FING_DIR[d];   // в файле свой палец — сдвиг не знаем
+  return {text, short, str:p.i, d, dir};
 }
 
 /* === разбор XML (свой, маленький: MusicXML простой, а DOMParser в node нет) === */
@@ -1570,7 +1576,12 @@ function drawMeasureEvents(add, svg, m, placed, ctx){
     }
     if(ev.dots){ const dy=(ev.step%2===0)? y-GAP/2+1 : y; for(let d=0;d<ev.dots;d++) put('circle',{cx:x+12+d*5,cy:dy,r:2.2,class:'nh'}); }
     if(ev.tuplet && (!gr || gr.list[0]===ev)) put('text',{x: gr? (placedOf.get(gr.list[0]).x+placedOf.get(gr.list[gr.list.length-1]).x)/2 : x, y: up? Math.min(yOf(ev.step)-GAP*3.4, gr?gr.beamY:1e9)-6 : yOf(ev.step)+GAP*3.4+12, class:'tup'}, ev.tuplet);
-    if(SHOW_FING && ev.noteIdx>=0 && !ev.tieStop){ const n=piece.notes[ev.noteIdx]; put('text',{x,y:FING_Y-ctx.eh,class:'fing'}, n.fingShort); }
+    // цифра пальца; палец сдвинут от обычного места — стрелка: ↓ нота ниже обычной, ↑ выше (стрелка — и без цифр)
+    if(ev.noteIdx>=0 && !ev.tieStop){ const n=piece.notes[ev.noteIdx], dir= n.fing? n.fing.dir : 0;
+      if(SHOW_FING) put('text',{x,y:FING_Y-ctx.eh,class:'fing'+(dir?' shift':'')}, n.fingShort);
+      if(dir){ const ax= SHOW_FING? x+8 : x, yb=FING_Y-ctx.eh, yt=yb-10;   // тонкая стрелка справа от цифры: шрифтовая «↓» вдвое шире
+        put('path',{class:'fdir', d: dir<0? `M${ax} ${yt}V${yb-1}M${ax-2.6} ${yb-4}L${ax} ${yb-0.5}L${ax+2.6} ${yb-4}`
+                                          : `M${ax} ${yb}V${yt+1}M${ax-2.6} ${yt+3.5}L${ax} ${yt}L${ax+2.6} ${yt+3.5}`}); } }
     if(SHOW_LYR && ev.lyric) put('text',{x,y:ctx.lyrY,class:'lyr'},ev.lyric);
     if(SHOW_NAMES && ev.noteIdx>=0 && !ev.tieStop){ const n=piece.notes[ev.noteIdx]; put('text',{x,y:ctx.nameY,class:'lyr nm'}, n.ru.replace('-диез','♯').replace('-бемоль','♭').replace('дубль-','')); }
     arrows.forEach(([c,d])=>put('path',{d,class:'arr '+c}));
@@ -1861,7 +1872,7 @@ function debugFrame(p){
   dbgPeak=Math.max(dbgPeak,r/g); dbgMax=Math.max(dbgMax,r/g);
   const now=performance.now(); if(now-dbgT<300) return; dbgT=now;
   const tr=micStream && micStream.getAudioTracks()[0], s=(tr && tr.getSettings)? tr.getSettings() : {};
-  dbgEl.textContent=`v17 · ${IOS?'iPad':'не iPad'} · кадров ${dbgN} · звук ${ctx.state} ${ctx.sampleRate} · пересобран ${micFixes} · микрофон ${s.sampleRate||'?'} `+
+  dbgEl.textContent=`v18 · ${IOS?'iPad':'не iPad'} · кадров ${dbgN} · звук ${ctx.state} ${ctx.sampleRate} · пересобран ${micFixes} · микрофон ${s.sampleRate||'?'} `+
     `${tr? tr.readyState+(tr.muted?' muted':'')+(tr.enabled?'':' off') : 'нет'} · громкость ${dbgPeak.toFixed(4)} (макс ${dbgMax.toFixed(4)}) ×${g} · `+
     (p? `слышу ${p.freq.toFixed(1)} Гц (${p.clarity.toFixed(2)})` : r>=GATE? 'шум, не нота' : 'тихо');
   dbgPeak=0;
@@ -2541,7 +2552,7 @@ async function tuneStart(){            // настройка слушает са
   tuneMic='opening';
   const err=await openMic(msg=>{ if(!tuneWait) tuneTip(msg,'move'); }); if(err==='cancel') return;
   if(screenNow!=='tune'){ stop(); return; }
-  if(err && DEBUG) dbgEl.textContent=`v17 · микрофон не включился (${err}) · звук ${ctx? ctx.state : 'нет'} · пересобран ${micFixes}`;
+  if(err && DEBUG) dbgEl.textContent=`v18 · микрофон не включился (${err}) · звук ${ctx? ctx.state : 'нет'} · пересобран ${micFixes}`;
   if(err==='tap'){ stop(); tuneMic='tap'; tapWake=true; tuneTip('Коснись экрана — и я начну слушать.'); return; }
   if(err){ stop(); tuneMic='err'; tuneTip(err,'move'); return; }
   tuneMic='on'; mode='tune'; running=true; tuneHold=0;
@@ -2612,7 +2623,7 @@ const LESSONS=[
   {id:'gscale', title:'Гамма соль мажор', sub:'струны Соль и Ре', text:'Тональность: соль мажор\nТемп: 66\nсольм лям сим до1 | ре1 ми1 фа#1 соль1 | соль1 фа#1 ми1 ре1 | до1 сим лям сольм-'},
   {id:'ascale', title:'Гамма ля мажор', sub:'струны Ля и Ми', text:'Тональность: ля мажор\nТемп: 66\nля1 си1 до#2 ре2 | ми2 фа#2 соль#2 ля2 | ля2 соль#2 фа#2 ми2 | ре2 до#2 си1 ля1-'},
  ]},
- {title:'6. Ноты пониже: знак ♭', desc:'Знак ♭ перед нотой — играем её чуть ниже обычной: палец чуть дальше от себя. Куда ставить — покажет синий кружок на грифе.', pieces:[
+ {title:'6. Ноты пониже: знак ♭', desc:'Знак ♭ перед нотой — играем её чуть ниже обычной. Стрелка ↓ у цифры пальца — палец чуть дальше от себя, чем обычно. Куда ставить — покажет синий кружок на грифе.', pieces:[
   // с листа «Strangers in the Night» (Singleton – Kaempfert), партия скрипки: 34 такта с повтором и двумя концовками;
   // два пустых такта в самом конце листа не перенесены. Темп на листе не указан — 72 выбрано мной.
   {id:'strangers', title:'Strangers in the Night', sub:'Кемпферт · струны Ре и Ля, с повтором', text:'X:1\nT:Strangers in the Night\nM:4/4\nL:1/8\nQ:1/4=72\nK:F\n'+
