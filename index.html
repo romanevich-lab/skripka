@@ -1389,7 +1389,15 @@ function parseText(text){
 /* === рисуем ноты === */
 // Логические единицы: расстояние между линейками стана GAP. Строка нот — отдельный <svg>; «Ноты: крупные» меняет ZOOM —
 // рисуем в тех же единицах, а на экране всё увеличивается (viewBox уже, высота больше).
-const GAP=12, STAFF=GAP*4, TOP=40, FING_Y=18;
+const GAP=12, STAFF=GAP*4, TOP=40;
+// цифра пальца — над своей нотой: над головкой, штилем или ребром, но не ниже верхней линейки (на линейках её не прочесть).
+// Раньше стояла одной линией у верха строки и уезжала от низких нот к нотам строки выше (просьба Константина 15.12)
+function fingBase(ev, up, gr){
+  const y=yOf(ev.step);
+  let top= ev.type==='w' || !up? y-6 : gr? gr.beamY : y-GAP*3.4;
+  if(ev.tuplet && up) top-=14;                                   // цифра триоли над ребром
+  return Math.min(TOP-5, top-5);
+}
 const LINE_STEPS=[30,32,34,36,38];            // ми1 соль1 си1 ре2 фа2
 const yOf=step=>TOP+STAFF-(step-30)*(GAP/2);
 const SVGNS='http://www.w3.org/2000/svg';
@@ -1452,10 +1460,11 @@ function render(){
   layout={rows:[], evPos:new Map(), W, LW};
   rows.forEach((idxs,ri)=>{
     const first=ri===0;
-    let yTop=TOP, yBot=TOP+STAFF;
+    // верх строки: номер такта, цифры пальцев (крупная у текущей ноты — до 16 над строкой), стрелки «выше», штили
+    let yTop=TOP-26, yBot=TOP+STAFF;
     idxs.forEach(i=>{ const m=piece.measures[i], {inGroup}=beamGroups(m); m.events.forEach(ev=>{ if(ev.rest) return; const y=yOf(ev.step), up=stemUp(ev,inGroup), st= ev.type==='w'? 0 : GAP*3.4+6;
-      yTop=Math.min(yTop, y-8-(up? st : 0)); yBot=Math.max(yBot, y+8+(up? 0 : st)); }); });
-    const extraHigh=Math.max(0, Math.round(FING_Y+8-yTop));            // высокие ноты и штили вверх — строка растёт вверх
+      yTop=Math.min(yTop, y-8-(up? st : 0), fingBase(ev,up,inGroup.get(ev))-18, Math.max(y,TOP+6)-23); yBot=Math.max(yBot, y+8+(up? 0 : st)); }); });
+    const extraHigh=Math.round(-yTop);                                 // строка начинается там, где её верх (может быть ниже 0)
     const extraLow=Math.max(0, Math.round(yBot+6-(TOP+STAFF+22)));
     const nameY=TOP+STAFF+22+extraLow+12, lyrY=nameY+(hasNames?14:0);
     const H= hasLyr? lyrY+6 : hasNames? nameY+6 : TOP+STAFF+22+extraLow;
@@ -1488,7 +1497,7 @@ function render(){
       const mw=natural[mi]*scale;
       // зона такта: нажатие — отрывок; подсветка отрывка
       add('rect',{x:mx0-2,y:-extraHigh,width:mw+4,height:H+extraHigh,class:'mloop','data-mloop':mi}).style.display='none';
-      if(k===0) add('text',{x:mx0+1,y:TOP-14-extraHigh,class:'mnum'}, m.num);
+      if(k===0) add('text',{x:mx0+1,y:12-extraHigh,class:'mnum'}, m.num);   // у верха строки
       // события такта
       let cx=mx0+6; const placed=[];
       m.events.forEach(ev=>{
@@ -1578,8 +1587,9 @@ function drawMeasureEvents(add, svg, m, placed, ctx){
     if(ev.tuplet && (!gr || gr.list[0]===ev)) put('text',{x: gr? (placedOf.get(gr.list[0]).x+placedOf.get(gr.list[gr.list.length-1]).x)/2 : x, y: up? Math.min(yOf(ev.step)-GAP*3.4, gr?gr.beamY:1e9)-6 : yOf(ev.step)+GAP*3.4+12, class:'tup'}, ev.tuplet);
     // цифра пальца; палец сдвинут от обычного места — стрелка: ↓ нота ниже обычной, ↑ выше (стрелка — и без цифр)
     if(ev.noteIdx>=0 && !ev.tieStop){ const n=piece.notes[ev.noteIdx], dir= n.fing? n.fing.dir : 0;
-      if(SHOW_FING) put('text',{x,y:FING_Y-ctx.eh,class:'fing'+(dir?' shift':'')}, n.fingShort);
-      if(dir){ const ax= SHOW_FING? x+8 : x, yb=FING_Y-ctx.eh, yt=yb-10;   // тонкая стрелка справа от цифры: шрифтовая «↓» вдвое шире
+      const fy=fingBase(ev, up, gr);
+      if(SHOW_FING) put('text',{x,y:fy,class:'fing'+(dir?' shift':'')}, n.fingShort);
+      if(dir){ const ax= SHOW_FING? x+8 : x, yb=fy, yt=yb-10;   // тонкая стрелка справа от цифры: шрифтовая «↓» вдвое шире
         put('path',{class:'fdir', d: dir<0? `M${ax} ${yt}V${yb-1}M${ax-2.6} ${yb-4}L${ax} ${yb-0.5}L${ax+2.6} ${yb-4}`
                                           : `M${ax} ${yb}V${yt+1}M${ax-2.6} ${yt+3.5}L${ax} ${yt}L${ax+2.6} ${yt+3.5}`}); } }
     if(SHOW_LYR && ev.lyric) put('text',{x,y:ctx.lyrY,class:'lyr'},ev.lyric);
