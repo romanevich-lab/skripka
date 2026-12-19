@@ -510,15 +510,17 @@
         <label class="chk"><input type="checkbox" id="showFing" checked>цифры пальцев</label>
         <label class="chk"><input type="checkbox" id="showNames">названия нот</label>
         <label class="chk" id="showLyrLab" hidden><input type="checkbox" id="showLyr" checked>слова</label>
+        <label class="chk"><input type="checkbox" id="showBoard" checked>гриф</label>
+        <label class="chk"><input type="checkbox" id="showMeter" checked>высота ноты</label>
       </div>
     </div>
 
     <div class="playrow">
-      <div class="card fboard">
+      <div class="card fboard" id="fboardCard">
         <svg id="board" viewBox="0 0 96 300" preserveAspectRatio="xMidYMin meet"></svg>
         <div class="fbtip" id="fbTip"></div>
       </div>
-      <div class="card vmeter">
+      <div class="card vmeter" id="vmeterCard">
         <span class="lab">нужно</span>
         <b class="nm want" id="wantNote">—</b>
         <span class="end">выше</span>
@@ -2858,6 +2860,15 @@ const namesChk=document.getElementById('showNames'); namesChk.checked=store.get(
 namesChk.onchange=()=>{ SHOW_NAMES=namesChk.checked; store.set('names',SHOW_NAMES); render(); };
 const lyrChk=document.getElementById('showLyr'); lyrChk.checked=store.get('lyr',true); SHOW_LYR=lyrChk.checked;
 lyrChk.onchange=()=>{ SHOW_LYR=lyrChk.checked; store.set('lyr',SHOW_LYR); render(); };
+// гриф и шкала высоты слева от нот: можно убрать, тогда ноты шире (выбор запоминается)
+function sidePanel(chkId, cardId, key){
+  const chk=document.getElementById(chkId), card=document.getElementById(cardId);
+  const apply=()=>{ card.hidden=!chk.checked; };
+  chk.checked=store.get(key,true); apply();
+  chk.onchange=()=>{ store.set(key,chk.checked); apply(); if(screenNow==='play'){ render(); scrollToCurrent(true); } };
+}
+sidePanel('showBoard','fboardCard','board');
+sidePanel('showMeter','vmeterCard','meter');
 
 // темп
 const bpmIn=document.getElementById('bpm'), metroIn=document.getElementById('metro');
